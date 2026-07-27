@@ -161,33 +161,10 @@ existing ones side by side to copy from.
 Nothing, in every sense that matters.
 
 There is no paid dependency, no license tier, and no telemetry. Storage is
-SQLite, so a year of moderate traffic is a file you can email. On a laptop it
-idles at around 60 MB of RAM and adds a low single-digit millisecond to each
-call — the proxy hop, not the model.
-
-If you want it reachable by a team, it is one container on the smallest instance
+SQLite.
+If you want it reachable by a team, it is as easy as one container on an instance that
 any host sells, or a free tier if your host still has one. Mount a volume for
-the database and it survives restarts. Requirements are one Python process and
-one writable directory.
-
-## What it does not do
-
-Being clear about this is cheaper than disappointing you later.
-
-It only sees traffic that goes through it. Calls made directly to a provider, or
-from Claude Code, ChatGPT, and other first-party apps, are invisible to it.
-Those are consumer surfaces with no proxy seam; use the vendor's own dashboard.
-
-It reports what the provider reports. If an upstream omits `usage` on a
-streaming response, that request is counted as unmetered rather than guessed at.
-TokPeek never estimates token counts by tokenising the prompt itself.
-
-It is not your invoice. Providers round, batch, and apply discounts TokPeek
-knows nothing about. Treat the number as an operational signal that should track
-the bill closely, not as accounting.
-
-It stores metadata, never message content. Prompts and completions pass through
-and are dropped. That is a design constraint, not a setting.
+the database so it survive the restarts.
 
 ## Layout
 
@@ -218,5 +195,3 @@ parser next to the others. Two functions and a line in a dict.
 
 Bug reports are more useful with the provider, the model, and whether the call
 was streaming — that combination is where the edge cases live.
-
-MIT.
