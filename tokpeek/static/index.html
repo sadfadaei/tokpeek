@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TokPeek</title>
+<style>
+  :root {
+    --ground: #0b0e13;
+    --panel: #131922;
+    --rule: #212a36;
+    --text: #d5dee8;
+    --dim: #64748b;
+    --meter: #5ee9b5;
+    --cost: #f2b75c;
+    --alert: #f2545b;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--ground); color: var(--text);
+    font-family: var(--sans); font-size: 14px; line-height: 1.5;
+  }
+  .legend {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.18em;
+    text-transform: uppercase; color: var(--dim);
+  }
+  header {
+    display: flex; flex-wrap: wrap; gap: 16px; align-items: baseline;
+    padding: 18px 24px; border-bottom: 1px solid var(--rule);
+  }
+  header h1 {
+    margin: 0; font-family: var(--mono); font-size: 15px;
+    font-weight: 600; letter-spacing: 0.24em; text-transform: uppercase;
+  }
+  header h1 span { color: var(--meter); }
+  .controls { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  select, button {
+    background: var(--panel); color: var(--text); border: 1px solid var(--rule);
+    border-radius: 3px; padding: 5px 9px; font-family: var(--mono); font-size: 11px;
+  }
+  button { cursor: pointer; }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--meter); outline-offset: 2px; }
+  main { padding: 24px; display: grid; gap: 24px; max-width: 1280px; }
+
+  .readout { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); }
+  .cell { background: var(--panel); padding: 16px 18px; }
+  .cell .value { font-family: var(--mono); font-size: 30px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .cell .value.meter { color: var(--meter); }
+  .cell .value.cost { color: var(--cost); }
+  .cell .sub { font-size: 11px; color: var(--dim); }
+
+  .tape { background: var(--panel); border: 1px solid var(--rule); padding: 16px 18px; }
+  .tape svg { display: block; width: 100%; height: 96px; }
+  .tape .head { display: flex; justify-content: space-between; margin-bottom: 12px; }
+
+  .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }
+  .board { background: var(--panel); border: 1px solid var(--rule); padding: 16px 18px; }
+  .board h2 { margin: 0 0 14px; font-size: 12px; font-weight: 500; }
+  .bar { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin-bottom: 11px; }
+  .bar .name { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar .num { font-family: var(--mono); font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .bar .track { grid-column: 1 / -1; height: 3px; background: var(--rule); }
+  .bar .fill { height: 3px; background: var(--meter); transition: width .4s ease; }
+
+  table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+  th { text-align: left; font-weight: 400; padding: 0 12px 8px 0; border-bottom: 1px solid var(--rule); }
+  td { padding: 7px 12px 7px 0; border-bottom: 1px solid rgba(33,42,54,.5); font-variant-numeric: tabular-nums; }
+  td.n, th.n { text-align: right; }
+
+  .notice { border: 1px solid var(--cost); border-left-width: 3px; padding: 10px 14px; font-size: 12px; color: var(--cost); }
+  .empty { padding: 40px 0; text-align: center; color: var(--dim); font-size: 13px; }
+  .empty code { font-family: var(--mono); color: var(--text); }
+  .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--meter); margin-right: 6px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Token<span>Meter</span></h1>
+  <span class="legend" id="status"><span class="dot"></span>connecting</span>
+  <div class="controls">
+    <select id="team" aria-label="Team"><option value="">All teams</option></select>
+    <select id="hours" aria-label="Time window">
+      <option value="1">Last hour</option>
+      <option value="24" selected>Last 24 hours</option>
+      <option value="168">Last 7 days</option>
+      <option value="720">Last 30 days</option>
+    </select>
+    <button id="pause" aria-pressed="false">Pause</button>
+  </div>
+</header>
+
+<main>
+  <section class="readout" id="readout"></section>
+  <section class="tape">
+    <div class="head"><span class="legend">Token tape</span><span class="legend" id="tapeRange"></span></div>
+    <svg id="tapeSvg" viewBox="0 0 1000 96" preserveAspectRatio="none" role="img" aria-label="Tokens per hour"></svg>
+  </section>
+  <div id="notice"></div>
+  <section class="split">
+    <div class="board"><h2 class="legend">By model</h2><div id="byModel"></div></div>
+    <div class="board"><h2 class="legend">By provider</h2><div id="byProvider"></div></div>
+    <div class="board"><h2 class="legend">By person</h2><div id="byMember"></div></div>
+  </section>
+  <section class="board">
+    <h2 class="legend">Latest calls</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Who</th><th>Model</th><th class="n">In</th><th class="n">Out</th><th class="n">ms</th><th class="n">Cost</th></tr></thead>
+      <tbody id="recent"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let paused = false;
+
+/* Shorten large token counts so columns stay narrow. */
+const compact = n => {
+  n = n || 0;
+  for (const [limit, suffix] of [[1e9, "B"], [1e6, "M"], [1e3, "k"]])
+    if (n >= limit) return (n / limit).toFixed(1) + suffix;
+  return String(n);
+};
+
+/* Format dollars, or a dash when nothing in the window had a price. */
+const money = v => v == null ? "—" : "$" + v.toFixed(v < 1 ? 4 : 2);
+
+/* Escape text before it goes anywhere near innerHTML. */
+const safe = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* One big number with its label. */
+const cell = (label, value, sub, tone = "") =>
+  `<div class="cell"><div class="legend">${label}</div>
+   <div class="value ${tone}">${value}</div><div class="sub">${sub}</div></div>`;
+
+/* One ranked row with its proportional track. */
+const bar = (row, peak) => `
+  <div class="bar">
+    <div class="name" title="${safe(row.label)}">${safe(row.label)}</div>
+    <div class="num">${compact(row.tokens)} · ${money(row.cost_usd)}</div>
+    <div class="track"><div class="fill" style="width:${peak ? (row.tokens / peak) * 100 : 0}%"></div></div>
+  </div>`;
+
+/* Render a ranked board, or a quiet placeholder when there is nothing yet. */
+function board(node, rows) {
+  const peak = Math.max(...rows.map(r => r.tokens || 0), 0);
+  node.innerHTML = rows.length ? rows.map(r => bar(r, peak)).join("") : `<div class="legend">no traffic yet</div>`;
+}
+
+/* Draw the hourly token tape as evenly spaced bars. */
+function tape(buckets) {
+  const svg = $("tapeSvg");
+  if (!buckets.length) { svg.innerHTML = ""; $("tapeRange").textContent = ""; return; }
+  const peak = Math.max(...buckets.map(b => b.tokens || 0), 1);
+  const step = 1000 / buckets.length;
+  const width = Math.max(1.5, Math.min(14, step * 0.62));
+  svg.innerHTML = buckets.map((b, i) => {
+    const height = Math.max(1, ((b.tokens || 0) / peak) * 92);
+    const x = i * step + (step - width) / 2;
+    return `<rect x="${x.toFixed(2)}" y="${(96 - height).toFixed(2)}" width="${width.toFixed(2)}"
+             height="${height.toFixed(2)}" fill="var(--meter)" opacity="${0.45 + 0.55 * (height / 92)}"><title>${safe(b.bucket)}: ${compact(b.tokens)} tokens</title></rect>`;
+  }).join("");
+  $("tapeRange").textContent = `${buckets[0].bucket.replace("T", " ")}h → ${buckets.at(-1).bucket.replace("T", " ")}h · peak ${compact(peak)}`;
+}
+
+/* Fill the team picker without losing the current selection. */
+function teams(names) {
+  const select = $("team");
+  if (select.options.length - 1 === names.length) return;
+  const current = select.value;
+  select.innerHTML = `<option value="">All teams</option>` + names.map(n => `<option value="${safe(n)}">${safe(n)}</option>`).join("");
+  select.value = current;
+}
+
+/* Pull one snapshot and repaint everything from it. */
+async function refresh() {
+  if (paused) return;
+  const params = new URLSearchParams({ hours: $("hours").value });
+  if ($("team").value) params.set("team", $("team").value);
+  let data;
+  try {
+    data = await (await fetch(`/api/snapshot?${params}`)).json();
+    $("status").innerHTML = `<span class="dot"></span>live · updated ${new Date().toLocaleTimeString()}`;
+  } catch {
+    $("status").innerHTML = `<span class="dot" style="background:var(--alert)"></span>server unreachable`;
+    return;
+  }
+
+  const t = data.totals;
+  $("readout").innerHTML =
+    cell("Requests", t.requests.toLocaleString(), `${t.avg_latency_ms || 0} ms average`) +
+    cell("Input tokens", compact(t.input_tokens), "prompt and cached") +
+    cell("Output tokens", compact(t.output_tokens), "generated", "meter") +
+    cell("Spend", money(t.cost_usd), t.uncosted ? `${t.uncosted} calls uncosted` : "all calls priced", "cost");
+
+  tape(data.timeline);
+  board($("byModel"), data.by_model);
+  board($("byProvider"), data.by_provider);
+  board($("byMember"), data.by_member);
+  teams(data.teams);
+
+  $("notice").innerHTML = data.unpriced.length
+    ? `<div class="notice">${data.unpriced.length} model${data.unpriced.length > 1 ? "s have" : " has"} no price yet
+       (${data.unpriced.slice(0, 4).map(safe).join(", ")}). Spend excludes them — run
+       <code>tokpeek pricing missing</code> to add them.</div>`
+    : "";
+
+  $("recent").innerHTML = data.recent.length
+    ? data.recent.map(r => `<tr>
+        <td>${safe(r.ts.slice(11, 19))}</td><td>${safe(r.member)}</td><td>${safe(r.model)}</td>
+        <td class="n">${compact(r.input_tokens + r.cached_input_tokens)}</td>
+        <td class="n">${compact(r.output_tokens)}</td>
+        <td class="n">${r.latency_ms ?? ""}</td><td class="n">${money(r.cost_usd)}</td></tr>`).join("")
+    : `<tr><td colspan="7"><div class="empty">Nothing metered yet. Point a client at
+        <code>http://localhost:8787/openai/v1</code> with your TokPeek key.</div></td></tr>`;
+}
+
+$("pause").onclick = e => {
+  paused = !paused;
+  e.target.textContent = paused ? "Resume" : "Pause";
+  e.target.setAttribute("aria-pressed", String(paused));
+  if (!paused) refresh();
+};
+$("hours").onchange = refresh;
+$("team").onchange = refresh;
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>
